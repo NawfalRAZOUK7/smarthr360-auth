@@ -1,5 +1,8 @@
 """Service-level endpoints: health check and public key distribution."""
 
+import base64
+import hashlib
+
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 
@@ -19,3 +22,40 @@ def public_key(request):
     if not key:
         return JsonResponse({"detail": "public key not configured"}, status=503)
     return HttpResponse(key, content_type="application/x-pem-file")
+
+
+def _b64url_uint(value: int) -> str:
+    raw = value.to_bytes((value.bit_length() + 7) // 8, "big")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def jwks(request):
+    """RFC 7517 JSON Web Key Set for the RS256 signing key.
+
+    Consumed by services whose external-auth integration expects a JWKS
+    URL (e.g. smarthr360_m3_future_skills' HybridJWTAuthentication).
+    """
+    pem = settings.SIMPLE_JWT.get("VERIFYING_KEY")
+    if not pem:
+        return JsonResponse({"detail": "public key not configured"}, status=503)
+
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+    public_key = load_pem_public_key(pem.encode())
+    numbers = public_key.public_numbers()
+    kid = hashlib.sha256(pem.encode()).hexdigest()[:16]
+
+    return JsonResponse(
+        {
+            "keys": [
+                {
+                    "kty": "RSA",
+                    "use": "sig",
+                    "alg": "RS256",
+                    "kid": kid,
+                    "n": _b64url_uint(numbers.n),
+                    "e": _b64url_uint(numbers.e),
+                }
+            ]
+        }
+    )

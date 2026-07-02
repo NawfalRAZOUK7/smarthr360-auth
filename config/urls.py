@@ -8,7 +8,7 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
-from .views import healthz, public_key
+from .views import healthz, jwks, public_key
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -16,6 +16,7 @@ urlpatterns = [
     # Service endpoints
     path('healthz/', healthz, name='healthz'),
     path('.well-known/jwt-public-key.pem', public_key, name='jwt-public-key'),
+    path('.well-known/jwks.json', jwks, name='jwks'),
 
     # API documentation
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
