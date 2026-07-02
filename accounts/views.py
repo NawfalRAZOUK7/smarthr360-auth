@@ -8,7 +8,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from config.api_mixins import ApiResponseMixin
 
 from .models import LoginActivity, User
-from .permissions import IsHRRole, IsHRRoleOrSupport
+from .permissions import IsHRRoleOrSupport
 from .schemas import (
     change_password_schema,
     email_verification_schema,
