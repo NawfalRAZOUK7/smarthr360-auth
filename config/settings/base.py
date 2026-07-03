@@ -158,6 +158,17 @@ JWT_PUBLIC_KEY = _read_key(
     config('JWT_PUBLIC_KEY_FILE', default=None),
 )
 
+# Key-rotation overlap window: previous/extra PUBLIC keys still served
+# in the JWKS so tokens signed with a retiring key keep verifying
+# (comma-separated PEM file paths).
+JWT_ADDITIONAL_PUBLIC_KEYS = [
+    key for key in (
+        _read_key(None, path.strip())
+        for path in config('JWT_ADDITIONAL_PUBLIC_KEYS_FILES', default='').split(',')
+        if path.strip()
+    ) if key
+]
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(
         minutes=config('JWT_ACCESS_TOKEN_LIFETIME', default=15, cast=int)
@@ -219,6 +230,11 @@ AXES_COOLOFF_TIME = timedelta(minutes=LOGIN_LOCKOUT_MINUTES)
 AXES_LOCK_OUT_PARAMETERS = ["username", "ip_address"]
 AXES_USERNAME_FORM_FIELD = "email"
 AXES_RESET_ON_SUCCESS = True
+
+# Post-registration provisioning: comma-separated URLs called with the
+# new user's token (e.g. core-hr's /api/hr/employees/me/). See
+# accounts/provisioning.py. Empty = disabled (lazy creation only).
+AUTH_PROVISIONING_URLS = config('AUTH_PROVISIONING_URLS', default='')
 
 # Admin panel security
 ADMIN_ENABLED = config('ADMIN_ENABLED', default=True, cast=bool)

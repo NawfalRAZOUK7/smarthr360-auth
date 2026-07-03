@@ -41,21 +41,25 @@ def jwks(request):
 
     from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
-    public_key = load_pem_public_key(pem.encode())
-    numbers = public_key.public_numbers()
-    kid = hashlib.sha256(pem.encode()).hexdigest()[:16]
-
-    return JsonResponse(
-        {
-            "keys": [
-                {
-                    "kty": "RSA",
-                    "use": "sig",
-                    "alg": "RS256",
-                    "kid": kid,
-                    "n": _b64url_uint(numbers.n),
-                    "e": _b64url_uint(numbers.e),
-                }
-            ]
+    def jwk_entry(pem_text: str) -> dict:
+        public_key = load_pem_public_key(pem_text.encode())
+        numbers = public_key.public_numbers()
+        return {
+            "kty": "RSA",
+            "use": "sig",
+            "alg": "RS256",
+            "kid": hashlib.sha256(pem_text.encode()).hexdigest()[:16],
+            "n": _b64url_uint(numbers.n),
+            "e": _b64url_uint(numbers.e),
         }
-    )
+
+    # Current signing key first, then retiring keys (rotation overlap).
+    pems = [pem] + list(getattr(settings, "JWT_ADDITIONAL_PUBLIC_KEYS", []))
+    seen, entries = set(), []
+    for pem_text in pems:
+        entry = jwk_entry(pem_text)
+        if entry["kid"] not in seen:
+            seen.add(entry["kid"])
+            entries.append(entry)
+
+    return JsonResponse({"keys": entries})

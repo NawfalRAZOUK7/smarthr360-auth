@@ -6,6 +6,11 @@ from .twofactor import (
     TwoFactorDisableView,
     TwoFactorSetupView,
 )
+from .management_api import (
+    AdminEraseUserView,
+    RoleUpdateView,
+    SelfEraseView,
+)
 from .views import (
     ChangePasswordView,  # ⬅️ NEW
     EmailVerificationView,
@@ -32,6 +37,11 @@ urlpatterns = [
 
     # New: list all users (HR & Admin only)
     path("users/", UserListView.as_view(), name="auth-user-list"),
+
+    # User management: role changes (HR/Admin) + GDPR erasure
+    path("users/<int:pk>/role/", RoleUpdateView.as_view(), name="auth-user-role"),
+    path("users/<int:pk>/", AdminEraseUserView.as_view(), name="auth-user-erase"),
+    path("me/erase/", SelfEraseView.as_view(), name="auth-me-erase"),
 
     path("change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
     path("logout/", LogoutView.as_view(), name="auth-logout"),

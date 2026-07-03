@@ -66,9 +66,19 @@ class RegisterView(ApiResponseMixin, generics.CreateAPIView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         tokens = get_tokens_for_user(user)
+
+        # "user.registered" provisioning: proactively create the user's
+        # records in sibling services (e.g. core-hr profile) using the
+        # new user's own token. Best-effort; lazy creation remains the
+        # fallback if a sibling is down.
+        from .provisioning import provision_user
+
+        provisioned = provision_user(tokens["access"])
+
         payload = {
             "user": UserSerializer(user).data,
             "tokens": tokens,
+            "provisioned": provisioned,
         }
         return Response(payload, status=status.HTTP_201_CREATED)
 

@@ -372,3 +372,24 @@ class TOTPDevice(models.Model):
         return pyotp.TOTP(self.secret).provisioning_uri(
             name=self.user.email, issuer_name="SmartHR360"
         )
+
+
+class RoleChange(models.Model):
+    """Audit log for role changes (spec NFR: auditability)."""
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="role_changes"
+    )
+    changed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True,
+        related_name="role_changes_made",
+    )
+    old_role = models.CharField(max_length=20)
+    new_role = models.CharField(max_length=20)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user_id}: {self.old_role} -> {self.new_role}"
