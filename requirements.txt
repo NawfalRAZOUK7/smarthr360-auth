@@ -11,3 +11,7 @@ cryptography>=42.0                                # ephemeral dev keys (local se
 gunicorn>=21.2,<22.0
 whitenoise>=6.6,<7.0
 psycopg2-binary>=2.9,<3.0
+
+# Observability
+django-prometheus>=2.3
+pyotp>=2.9

@@ -1,6 +1,11 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .twofactor import (
+    TwoFactorActivateView,
+    TwoFactorDisableView,
+    TwoFactorSetupView,
+)
 from .views import (
     ChangePasswordView,  # ⬅️ NEW
     EmailVerificationView,
@@ -15,6 +20,11 @@ from .views import (
 )
 
 urlpatterns = [
+    # Two-factor authentication (TOTP)
+    path("2fa/setup/", TwoFactorSetupView.as_view(), name="auth-2fa-setup"),
+    path("2fa/activate/", TwoFactorActivateView.as_view(), name="auth-2fa-activate"),
+    path("2fa/disable/", TwoFactorDisableView.as_view(), name="auth-2fa-disable"),
+
     path("register/", RegisterView.as_view(), name="auth-register"),
     path("login/", LoginView.as_view(), name="auth-login"),
     path("refresh/", TokenRefreshView.as_view(), name="auth-refresh"),

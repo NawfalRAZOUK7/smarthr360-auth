@@ -11,6 +11,8 @@ from drf_spectacular.views import (
 from .views import healthz, jwks, public_key
 
 urlpatterns = [
+    # Prometheus metrics (observability)
+    path('', include('django_prometheus.urls')),
     path('admin/', admin.site.urls),
 
     # Service endpoints

@@ -336,3 +336,39 @@ class LoginActivity(models.Model):
 
     def __str__(self):
         return f"{self.user.email} - {self.action} ({'success' if self.success else 'failed'})"
+
+
+class TOTPDevice(models.Model):
+    """TOTP two-factor device (one per user).
+
+    Flow: POST /api/auth/2fa/setup/ -> secret + otpauth URI (QR),
+    POST /api/auth/2fa/activate/ {otp} -> confirmed. Once confirmed,
+    login requires a valid `otp` alongside the credentials.
+    """
+
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, related_name="totp_device"
+    )
+    secret = models.CharField(max_length=64)
+    confirmed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    def verify(self, otp: str) -> bool:
+        import pyotp
+        from django.utils import timezone
+
+        if not otp:
+            return False
+        ok = pyotp.TOTP(self.secret).verify(str(otp).strip(), valid_window=1)
+        if ok:
+            self.last_used_at = timezone.now()
+            self.save(update_fields=["last_used_at"])
+        return ok
+
+    def provisioning_uri(self) -> str:
+        import pyotp
+
+        return pyotp.TOTP(self.secret).provisioning_uri(
+            name=self.user.email, issuer_name="SmartHR360"
+        )

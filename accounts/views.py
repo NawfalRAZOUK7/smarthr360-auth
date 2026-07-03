@@ -54,6 +54,12 @@ def get_tokens_for_user(user: User):
 class RegisterView(ApiResponseMixin, generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth_register"
+
+    def get_throttles(self):
+        from rest_framework.throttling import ScopedRateThrottle
+
+        return [ScopedRateThrottle()]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -70,11 +76,38 @@ class RegisterView(ApiResponseMixin, generics.CreateAPIView):
 @login_schema
 class LoginView(ApiResponseMixin, APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "auth_login"
+
+    def get_throttles(self):
+        from rest_framework.throttling import ScopedRateThrottle
+
+        return [ScopedRateThrottle()]
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data["user"]
+
+        # Two-factor: once a confirmed TOTP device exists, credentials
+        # alone are not enough — a valid `otp` must accompany the login.
+        from .models import TOTPDevice
+
+        device = TOTPDevice.objects.filter(user=user, confirmed=True).first()
+        if device is not None:
+            otp = request.data.get("otp", "")
+            if not otp:
+                return Response(
+                    {"detail": "otp_required",
+                     "message": "Two-factor code required."},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+            if not device.verify(otp):
+                return Response(
+                    {"detail": "otp_invalid",
+                     "message": "Invalid two-factor code."},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+
         tokens = get_tokens_for_user(user)
         return Response({
             "user": UserSerializer(user).data,
@@ -90,7 +123,7 @@ class ChangePasswordView(ApiResponseMixin, APIView):
         serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response({"detail": "Mot de passe modifié avec succès."}, status=200)
+        return Response({"detail": "Password changed successfully."}, status=200)
 
 
 @logout_schema
@@ -110,7 +143,7 @@ class LogoutView(ApiResponseMixin, APIView):
             user_agent=request.META.get("HTTP_USER_AGENT", ""),
         )
 
-        return Response({"detail": "Déconnexion réussie."}, status=200)
+        return Response({"detail": "Logged out successfully."}, status=200)
 
 
 @me_schema
@@ -132,13 +165,19 @@ class UserListView(ApiResponseMixin, generics.ListAPIView):
 @request_password_reset_schema
 class RequestPasswordResetView(ApiResponseMixin, APIView):
     permission_classes = [permissions.AllowAny]
+    throttle_scope = "password_reset"
+
+    def get_throttles(self):
+        from rest_framework.throttling import ScopedRateThrottle
+
+        return [ScopedRateThrottle()]
 
     def post(self, request):
         serializer = RequestPasswordResetSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         token_obj = serializer.save()
 
-        data = {"detail": "Si un compte existe, un lien de réinitialisation a été envoyé."}
+        data = {"detail": "If an account exists, a reset link has been sent."}
 
         from django.conf import settings as dj_settings
         if dj_settings.DEBUG and token_obj is not None:
@@ -155,7 +194,7 @@ class PasswordResetView(ApiResponseMixin, APIView):
         serializer = PasswordResetSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response({"detail": "Mot de passe réinitialisé avec succès."}, status=200)
+        return Response({"detail": "Password reset successfully."}, status=200)
 
 
 @request_email_verification_schema
@@ -170,7 +209,7 @@ class RequestEmailVerificationView(ApiResponseMixin, APIView):
         serializer.is_valid(raise_exception=True)
         token_obj = serializer.save()
 
-        data = {"detail": "Un email de vérification a été envoyé."}
+        data = {"detail": "A verification email has been sent."}
         from django.conf import settings as dj_settings
         if dj_settings.DEBUG:
             data["debug_token"] = token_obj.token
@@ -186,4 +225,4 @@ class EmailVerificationView(ApiResponseMixin, APIView):
         serializer = EmailVerificationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response({"detail": "Adresse email vérifiée avec succès."}, status=200)
+        return Response({"detail": "Email address verified successfully."}, status=200)

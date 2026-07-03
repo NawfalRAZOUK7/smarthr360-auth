@@ -35,7 +35,11 @@ if not SIMPLE_JWT["SIGNING_KEY"]:  # noqa: F405
         file=sys.stderr,
     )
 
-# Faster tests: no lockout middleware interference
+# Faster tests: no lockout middleware or throttling interference
 if "test" in sys.argv:
     AXES_ENABLED = False
     EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {  # noqa: F405
+        key: None
+        for key in REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]  # noqa: F405
+    }
