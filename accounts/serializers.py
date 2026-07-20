@@ -20,6 +20,9 @@ from .models import (
 
 class UserSerializer(serializers.ModelSerializer):
     """Public user data returned to the frontend."""
+
+    groups = serializers.SerializerMethodField()
+
     class Meta:
         model = User
         fields = [
@@ -29,8 +32,14 @@ class UserSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "role",
+            "groups",
             "email_verified_at",
         ]
+
+    def get_groups(self, obj):
+        # Group names (e.g. AUDITOR, SUPPORT) let the frontend reflect
+        # read-only roles that live as groups rather than the base role.
+        return list(obj.groups.values_list("name", flat=True))
 
 
 class RegisterSerializer(serializers.ModelSerializer):

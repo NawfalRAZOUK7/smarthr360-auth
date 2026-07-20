@@ -277,27 +277,37 @@ class AuthFlowTests(APITestCase):
             (status.HTTP_400_BAD_REQUEST, status.HTTP_401_UNAUTHORIZED),
         )
 
-    def test_user_list_visible_to_hr_or_support(self):
-        # employee tries to list users → forbidden
-        emp_access, _ = self.login("emp@example.com", "EmpPass123!")
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {emp_access}")
-        response_emp = self.client.get(self.user_list_url)
-        self.assertEqual(response_emp.status_code, status.HTTP_403_FORBIDDEN)
+    def test_user_list_is_admin_only(self):
+        # Identity administration is ADMIN-only (separation of duties):
+        # employees, support and even HR may NOT list accounts.
+        for email, pw in (
+            ("emp@example.com", "EmpPass123!"),
+            ("support@example.com", "SupportPass123!"),
+            ("hr@example.com", "HrPass123!"),
+        ):
+            access, _ = self.login(email, pw)
+            self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+            self.assertEqual(
+                self.client.get(self.user_list_url).status_code,
+                status.HTTP_403_FORBIDDEN,
+                f"{email} should not be able to list users",
+            )
 
-        # support can list users
-        support_access, _ = self.login("support@example.com", "SupportPass123!")
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {support_access}")
-        response_support = self.client.get(self.user_list_url)
-        self.assertEqual(response_support.status_code, status.HTTP_200_OK)
-
-        # HR can list users
-        hr_access, _ = self.login("hr@example.com", "HrPass123!")
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {hr_access}")
-        response_hr = self.client.get(self.user_list_url)
-        self.assertEqual(response_hr.status_code, status.HTTP_200_OK)
+        # Only ADMIN can list users.
+        User.objects.create_user(
+            email="admin@example.com",
+            password="AdminPass123!",
+            role=User.Role.ADMIN,
+            first_name="Admin",
+            last_name="User",
+        )
+        admin_access, _ = self.login("admin@example.com", "AdminPass123!")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {admin_access}")
+        response_admin = self.client.get(self.user_list_url)
+        self.assertEqual(response_admin.status_code, status.HTTP_200_OK)
 
         # Envelope + pagination: expect a dict with "results"
-        envelope = response_hr.data
+        envelope = response_admin.data
         data = envelope.get("data", envelope)
         self.assertIsInstance(data, dict)
         self.assertIn("results", data)

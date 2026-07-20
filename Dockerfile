@@ -14,7 +14,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN python manage.py collectstatic --noinput --settings=config.settings.local || true
+RUN SECRET_KEY=build-only-not-for-runtime \
+    python manage.py collectstatic --noinput --settings=config.settings.local
+
+# Run as an unprivileged user (own /app so collectstatic output stays writable).
+RUN useradd --system --create-home --uid 10001 appuser \
+    && chown -R appuser:appuser /app
+USER appuser
 
 EXPOSE 8000
 

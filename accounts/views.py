@@ -8,7 +8,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from config.api_mixins import ApiResponseMixin
 
 from .models import LoginActivity, User
-from .permissions import IsHRRoleOrSupport
+from .permissions import IsAdminRole
 from .schemas import (
     change_password_schema,
     email_verification_schema,
@@ -94,8 +94,15 @@ class LoginView(ApiResponseMixin, APIView):
         return [ScopedRateThrottle()]
 
     def post(self, request):
+        from .metrics import failed_logins_total, login_success_total
+
         serializer = LoginSerializer(data=request.data, context={"request": request})
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            # Wrong username/password (or otherwise invalid credentials).
+            failed_logins_total.labels(reason="bad_credentials").inc()
+            raise
         user = serializer.validated_data["user"]
 
         # Two-factor: once a confirmed TOTP device exists, credentials
@@ -106,18 +113,21 @@ class LoginView(ApiResponseMixin, APIView):
         if device is not None:
             otp = request.data.get("otp", "")
             if not otp:
+                failed_logins_total.labels(reason="otp_required").inc()
                 return Response(
                     {"detail": "otp_required",
                      "message": "Two-factor code required."},
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
             if not device.verify(otp):
+                failed_logins_total.labels(reason="otp_invalid").inc()
                 return Response(
                     {"detail": "otp_invalid",
                      "message": "Invalid two-factor code."},
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
 
+        login_success_total.inc()
         tokens = get_tokens_for_user(user)
         return Response({
             "user": UserSerializer(user).data,
@@ -169,7 +179,8 @@ class MeView(ApiResponseMixin, generics.RetrieveAPIView):
 class UserListView(ApiResponseMixin, generics.ListAPIView):
     queryset = User.objects.all().order_by("email")
     serializer_class = UserSerializer
-    permission_classes = [IsHRRoleOrSupport]
+    # Listing accounts is identity administration — ADMIN only.
+    permission_classes = [IsAdminRole]
 
 
 @request_password_reset_schema

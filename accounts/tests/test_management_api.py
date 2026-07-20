@@ -45,23 +45,40 @@ class RoleManagementTests(BaseUsers):
             content_type="application/json", **self.auth(actor_email),
         )
 
-    def test_hr_promotes_employee_to_manager_with_audit(self):
-        resp = self._change("hr@corp.com", self.emp, "MANAGER")
+    def test_admin_promotes_employee_to_manager_with_audit(self):
+        resp = self._change("admin@corp.com", self.emp, "MANAGER")
         self.assertEqual(resp.status_code, 200, resp.content)
         self.emp.refresh_from_db()
         self.assertEqual(self.emp.role, "MANAGER")
         log = RoleChange.objects.get()
         self.assertEqual((log.old_role, log.new_role), ("EMPLOYEE", "MANAGER"))
-        self.assertEqual(log.changed_by, self.hr)
+        self.assertEqual(log.changed_by, self.admin)
         # role->group sync fired
         self.assertTrue(self.emp.groups.filter(name="MANAGER").exists())
 
-    def test_hr_cannot_grant_admin_nor_touch_admins(self):
+    def test_hr_cannot_manage_roles(self):
+        # Identity/role management is ADMIN-only (separation of duties):
+        # HR may not assign ANY role, not even a non-admin one.
+        self.assertEqual(
+            self._change("hr@corp.com", self.emp, "MANAGER").status_code, 403
+        )
         self.assertEqual(
             self._change("hr@corp.com", self.emp, "ADMIN").status_code, 403
         )
+        self.assertEqual(RoleChange.objects.count(), 0)
+
+    def test_user_list_is_admin_only(self):
         self.assertEqual(
-            self._change("hr@corp.com", self.admin, "EMPLOYEE").status_code, 403
+            self.client.get("/api/auth/users/", **self.auth("admin@corp.com")).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get("/api/auth/users/", **self.auth("hr@corp.com")).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get("/api/auth/users/", **self.auth("emp@corp.com")).status_code,
+            403,
         )
 
     def test_admin_can_grant_admin(self):
@@ -83,6 +100,35 @@ class RoleManagementTests(BaseUsers):
         self.assertEqual(
             self._change("admin@corp.com", self.emp, "SUPERSTAR").status_code,
             400,
+        )
+
+
+class AuditLogTests(BaseUsers):
+    def test_audit_log_lists_role_changes_for_admin(self):
+        # A role change generates an audit entry.
+        self.client.patch(
+            f"/api/auth/users/{self.emp.pk}/role/",
+            {"role": "MANAGER"},
+            content_type="application/json",
+            **self.auth("admin@corp.com"),
+        )
+        resp = self.client.get("/api/auth/audit/", **self.auth("admin@corp.com"))
+        self.assertEqual(resp.status_code, 200, resp.content)
+        data = unwrap(resp.json())
+        self.assertGreaterEqual(len(data["role_changes"]), 1)
+        rc = data["role_changes"][0]
+        self.assertEqual(rc["new_role"], "MANAGER")
+        self.assertEqual(rc["actor_email"], "admin@corp.com")
+        self.assertIn("login_events", data)
+
+    def test_audit_log_forbidden_for_hr_and_employee(self):
+        self.assertEqual(
+            self.client.get("/api/auth/audit/", **self.auth("hr@corp.com")).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get("/api/auth/audit/", **self.auth("emp@corp.com")).status_code,
+            403,
         )
 
 
@@ -174,7 +220,10 @@ class ProvisioningTests(TestCase):
         self.assertEqual(resp.status_code, 201, resp.content)
         self.assertEqual(unwrap(resp.json())["provisioned"], [])
 
-    def test_disabled_by_default(self):
+    @override_settings(AUTH_PROVISIONING_URLS="")
+    def test_disabled_when_no_urls_configured(self):
+        # Deterministic regardless of the container env (which may set
+        # AUTH_PROVISIONING_URLS): with no URLs, registration provisions nothing.
         resp = self.client.post(
             "/api/auth/register/", self.REGISTER,
             content_type="application/json",

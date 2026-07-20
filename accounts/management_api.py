@@ -1,12 +1,12 @@
 """User management endpoints: role changes and GDPR erasure.
 
-Role rules:
+Role rules (identity administration is ADMIN-only — separation of duties):
   - nobody changes their own role;
-  - ADMIN may assign any role to anyone;
-  - HR may assign EMPLOYEE / MANAGER / HR, but may not touch ADMINs
-    nor grant ADMIN.
+  - only ADMIN may assign roles or list/erase users; HR owns people data
+    but not identity administration.
 Every change is audit-logged (RoleChange) and takes effect in tokens
-at the next refresh (claims are embedded at issue time).
+at the next refresh (claims are embedded at issue time). The audit trail
+is surfaced read-only to ADMIN and AUDITOR via ``AuditLogView``.
 
 Erasure (GDPR right-to-erasure, cahier des charges compliance):
 personal data is ANONYMIZED rather than row-deleted so that
@@ -22,8 +22,9 @@ from rest_framework.views import APIView
 
 from config.api_mixins import ApiResponseMixin
 
-from .access import has_hr_access, is_admin
+from .access import is_admin
 from .models import RoleChange, TOTPDevice, User
+from .permissions import IsAuditorReadOnly
 from .serializers import UserSerializer
 
 
@@ -75,19 +76,16 @@ class RoleUpdateView(ApiResponseMixin, APIView):
             )
 
         actor = request.user
+        # Identity & role management is ADMIN-only (separation of duties):
+        # HR owns people data but must not assign roles or manage accounts.
+        if not is_admin(actor):
+            return Response(
+                {"detail": "Admin role required to manage user roles."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         if actor.pk == target.pk:
             return Response(
                 {"detail": "You cannot change your own role."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        allowed = is_admin(actor) or (
-            has_hr_access(actor)
-            and new_role != User.Role.ADMIN
-            and target.role != User.Role.ADMIN
-        )
-        if not allowed:
-            return Response(
-                {"detail": "Insufficient permissions for this role change."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -168,4 +166,56 @@ class AdminEraseUserView(ApiResponseMixin, APIView):
         return Response(
             {"detail": "Account erased. Personal data anonymized, "
                        "sessions revoked.", "user_id": target.id}
+        )
+
+
+class AuditLogView(ApiResponseMixin, APIView):
+    """GET /api/auth/audit/ — security audit trail (ADMIN & AUDITOR, read-only).
+
+    Surfaces who-did-what for identity administration: every role change
+    (actor, target, old→new, when) plus recent failed-login / lockout
+    activity from django-axes. Read-only by construction.
+    """
+
+    permission_classes = [IsAuditorReadOnly]
+
+    def get(self, request):
+        role_changes = [
+            {
+                "id": rc.id,
+                "target_user_id": rc.user_id,
+                "target_email": rc.user.email if rc.user_id else None,
+                "actor_email": rc.changed_by.email if rc.changed_by_id else "system",
+                "old_role": rc.old_role,
+                "new_role": rc.new_role,
+                "at": rc.created_at.isoformat(),
+            }
+            for rc in RoleChange.objects.select_related("user", "changed_by")[:100]
+        ]
+
+        login_events = []
+        try:  # django-axes is optional/config-dependent
+            from axes.models import AccessAttempt
+
+            for a in AccessAttempt.objects.order_by("-attempt_time")[:50]:
+                login_events.append(
+                    {
+                        "username": a.username,
+                        "ip_address": a.ip_address,
+                        "failures": a.failures_since_start,
+                        "at": a.attempt_time.isoformat() if a.attempt_time else None,
+                    }
+                )
+        except Exception:  # noqa: BLE001 - axes not installed / different schema
+            login_events = []
+
+        return Response(
+            {
+                "role_changes": role_changes,
+                "login_events": login_events,
+                "counts": {
+                    "role_changes": len(role_changes),
+                    "login_events": len(login_events),
+                },
+            }
         )

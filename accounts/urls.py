@@ -8,6 +8,7 @@ from .twofactor import (
 )
 from .management_api import (
     AdminEraseUserView,
+    AuditLogView,
     RoleUpdateView,
     SelfEraseView,
 )
@@ -41,6 +42,7 @@ urlpatterns = [
     # User management: role changes (HR/Admin) + GDPR erasure
     path("users/<int:pk>/role/", RoleUpdateView.as_view(), name="auth-user-role"),
     path("users/<int:pk>/", AdminEraseUserView.as_view(), name="auth-user-erase"),
+    path("audit/", AuditLogView.as_view(), name="auth-audit-log"),
     path("me/erase/", SelfEraseView.as_view(), name="auth-me-erase"),
 
     path("change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
